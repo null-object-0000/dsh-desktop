@@ -54,11 +54,14 @@ if (saved.width !== 900 || saved.height !== 700) {
 }
 console.log('saveImage:', saved.width, saved.height, saved.mediaType, saved.bytes)
 
-const request = await store.readImageRequest(saved, { width: 320, height: 240, maxBytes: 200_000 })
-// request-image scales by the long edge only, so the short edge may exceed the
-// route's nominal target while preserving the aspect ratio.
-if (request.width !== 320 || request.height < 1 || request.height > 320) {
+const target = { width: 320, height: 320, maxImageBytes: 200_000, imageTargetBytes: 150_000 }
+const request = await store.readImageRequest(saved, target)
+// A 900x700 source fitted into a 320px square rounds to 320x249.
+if (request.width !== target.width || Math.abs(request.height - target.width * saved.height / saved.width) > 1) {
   throw new Error(`unexpected request image ${request.width}x${request.height}`)
+}
+if (!request.data.byteLength || request.data.byteLength > target.maxImageBytes) {
+  throw new Error(`unexpected encoded image size ${request.data.byteLength}`)
 }
 if (!['image/jpeg', 'image/webp', 'image/png'].includes(request.mediaType)) {
   throw new Error(`unexpected request media type ${request.mediaType}`)
