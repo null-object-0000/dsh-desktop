@@ -253,7 +253,7 @@ index d5a89f27..470a2dce 100644
    node-pty: true
 diff --git a/scripts/linux/package-linux.sh b/scripts/linux/package-linux.sh
 new file mode 100755
-index 00000000..6ff9871e
+index 00000000..99cba360
 --- /dev/null
 +++ b/scripts/linux/package-linux.sh
 @@ -0,0 +1,57 @@
@@ -284,7 +284,7 @@ index 00000000..6ff9871e
 +# Official client profile: the generic "local" profile renders the sidebar brand
 +# as "DSH 本地构建" and drops the product logo, which looks wrong for a store app.
 +export DSH_PACK_LOCAL_PROFILE=official
-+pnpm exec tsx scripts/build.ts --scope artifacts --profile official --serial
++pnpm exec tsx scripts/build.ts --scope artifacts --profile official --stage-dsh-docs --serial
 +
 +step "prepare: packed inputs"
 +rm -rf "$PACKED"
