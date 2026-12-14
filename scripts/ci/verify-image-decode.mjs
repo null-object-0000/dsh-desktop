@@ -1,8 +1,6 @@
 /** CI regression check: the packaged app decodes and re-encodes images.
  *
- * Runs inside Electron's Node mode against the extracted deb (ASAR layout), so
- * it exercises the same standalone-Node image bridge the Host uses. A SIGSEGV
- * or a missing ASAR-unpacked sharp closure fails the build.
+ * Runs inside the packaged Electron runtime against the extracted ASAR.
  */
 import { crc32, deflateSync } from 'node:zlib'
 

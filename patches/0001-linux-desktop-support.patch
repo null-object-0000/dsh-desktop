@@ -1,113 +1,43 @@
 diff --git a/apps/desktop/package.json b/apps/desktop/package.json
-index f13ba317..cf563519 100644
+index dd2f6f80..5c04f5d6 100644
 --- a/apps/desktop/package.json
 +++ b/apps/desktop/package.json
-@@ -91,5 +91,6 @@
-     "@deepseek-ai/dsh-util-file-drag": "workspace:*",
-     "@deepseek-ai/dsh-client-ui-file-actions": "workspace:*",
-     "tencentcloud-sdk-nodejs-teo": "4.1.330"
--  }
-+  },
-+  "homepage": "https://github.com/deepseek-ai/deepseek-harness"
- }
-diff --git a/apps/desktop/scripts/desktop-build-paths.mjs b/apps/desktop/scripts/desktop-build-paths.mjs
-index edfd9cdf..e71375f6 100644
---- a/apps/desktop/scripts/desktop-build-paths.mjs
-+++ b/apps/desktop/scripts/desktop-build-paths.mjs
-@@ -4,7 +4,7 @@ import { isAbsolute, join, resolve } from 'node:path'
- 
- const APP_ROOT = resolve(import.meta.dirname, '..')
- const BUILD_ROOT = join(APP_ROOT, '.desktop-build')
--const SUPPORTED_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64'])
-+const SUPPORTED_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64', 'linux-x64', 'linux-arm64'])
- 
- /**
-  * Resolve the fixed build target selected by a packaging environment.
-@@ -79,6 +79,8 @@ export function desktopTargetPlatform(target) {
-     'mac-arm64': { platform: 'darwin', arch: 'arm64' },
-     'mac-x64': { platform: 'darwin', arch: 'x64' },
-     'win-x64': { platform: 'win32', arch: 'x64' },
-+    'linux-x64': { platform: 'linux', arch: 'x64' },
-+    'linux-arm64': { platform: 'linux', arch: 'arm64' },
-   })
-   return targets[target]
- }
-diff --git a/apps/desktop/scripts/dev.ts b/apps/desktop/scripts/dev.ts
-index 37515c20..706c76fd 100644
---- a/apps/desktop/scripts/dev.ts
-+++ b/apps/desktop/scripts/dev.ts
-@@ -86,6 +86,7 @@ async function launchElectron(): Promise<void> {
-     `--inspect=127.0.0.1:${String(mainPort)}`,
-     `--remote-debugging-port=${String(rendererPort)}`,
-     `--user-data-dir=${userData}`,
-+    ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
-     APP_ROOT,
-   ], APP_ROOT, environment)
- }
+@@ -3,6 +3,7 @@
+   "description": "Electron desktop shell for a bundled dsh runtime and external plugins",
+   "version": "0.3.0-rc.1",
+   "private": true,
++  "homepage": "https://github.com/deepseek-ai/deepseek-harness",
+   "license": "MIT",
+   "author": {
+     "name": "Hangzhou DeepSeek Artificial Intelligence Co., Ltd."
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index d5522e3d..9eed09f2 100644
+index 8061e549..d599d2c9 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -1,7 +1,7 @@
- import { readInstallerLocales, renderInstallerStrings } from './installer-locales.mjs'
- import { officePackageDirectories } from '../../../scripts/libreoffice-packages.mjs'
- import { X509Certificate } from 'node:crypto'
--import { readFileSync } from 'node:fs'
-+import { existsSync, readFileSync } from 'node:fs'
- import { readFile, writeFile } from 'node:fs/promises'
- import { join, relative, sep } from 'node:path'
- import { fileURLToPath } from 'node:url'
-@@ -66,7 +66,7 @@ export function createElectronBuilderConfig(
-   if (skipNotarization && (unsigned || resolvedPlatform !== 'darwin')) throw new Error('Skipping notarization requires a signed macOS build')
-   const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
-   const packagesWindows = resolvedPlatform === 'win32'
--  const policy = packagesMacOS && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
-+  const policy = (packagesMacOS && unsigned) || (resolvedPlatform === 'linux' && unsigned) ? undefined : resolveDesktopPolicyEnvironment(env)
-   if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
-   const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
-   if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
-@@ -76,6 +76,12 @@ export function createElectronBuilderConfig(
-   let dshDestination
-   let windowsCode = []
-   const unpack = ['**/*.{node,dylib,dll,so,exe}', '**/*.so.*', '**/spawn-helper', '**/@vscode/ripgrep-*/bin/rg',
-+    // The Linux image decoder runs sharp in the bundled standalone Node interpreter,
-+    // which cannot read ASAR archives: keep the whole sharp package closure on disk.
-+    '**/node_modules/sharp/**/*',
-+    '**/node_modules/@img/**/*',
-+    '**/node_modules/detect-libc/**/*',
-+    '**/node_modules/semver/**/*',
-     `**/node_modules/@deepseek-ai/libreoffice-kit-${resolvedPlatform}-${resolvedArch}/**/*`,
-     // LaunchServices opens the Computer Use helper as an application, so every file of its bundles stays on disk.
-     // Both architectures ship: they form one notarized payload whose manifest staging verifies as a whole.
-@@ -110,6 +116,8 @@ export function createElectronBuilderConfig(
+@@ -119,6 +119,7 @@ export function createElectronBuilderConfig(
      appId,
      protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],
      extraMetadata: {
-+      // Debian package names must be lowercase and space-free; the product name is neither.
-+      name: 'deepseek-harness',
++      ...(resolvedPlatform === 'linux' ? { name: 'deepseek-harness' } : {}),
        dshDesktopAppId: appId,
-       dshDesktopUpdateChannel: update?.channel ?? 'nightly',
+       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
        ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
-@@ -162,6 +170,8 @@ export function createElectronBuilderConfig(
+@@ -172,6 +173,7 @@ export function createElectronBuilderConfig(
+     extraResources: [
+       { from: buildPaths.runtime, to: 'runtime' },
        { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
++      ...(resolvedPlatform === 'linux' ? [{ from: fileURLToPath(new URL('../resources/tray-linux.png', import.meta.url)), to: 'tray-linux.png' }] : []),
        // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
        ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
-+      // Linux StatusNotifier tray bitmap rendered by scripts/linux/render-linux-icons.mjs.
-+      ...(resolvedPlatform === 'linux' ? [{ from: fileURLToPath(new URL('../resources/tray-linux.png', import.meta.url)), to: 'tray-linux.png' }] : []),
      ],
-     mac: {
-       icon: fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)),
-@@ -256,7 +266,19 @@ export function createElectronBuilderConfig(
-     },
+@@ -269,9 +271,15 @@ export function createElectronBuilderConfig(
      linux: {
+       executableName: 'deepseek-harness',
+       executableArgs: [],
+-      icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
++      icon: fileURLToPath(new URL('../resources/icon-linux', import.meta.url)),
        category: 'Development',
 -      target: ['AppImage'],
-+      // A directory of standard hicolor PNG sizes, so the installed desktop entry
-+      // resolves its icon; the single 1104px master would land in a size no theme scans.
-+      icon: existsSync(fileURLToPath(new URL('../resources/icon-linux', import.meta.url)))
-+        ? fileURLToPath(new URL('../resources/icon-linux', import.meta.url))
-+        : fileURLToPath(new URL('../resources/icon.png', import.meta.url)),
-+      executableName: 'deepseek-harness',
 +      target: ['deb', 'AppImage'],
 +    },
 +    deb: {
@@ -137,137 +67,11 @@ index 79136479..6fa761bb 100644
    readClientBuildRecord(root, environment)
    const destination = resolve(root, values.out)
    const packed = await packFamilyMembers(root, releaseFamily('dsh'), destination, concurrency)
-diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index b6bc6efb..a23ba4b5 100644
---- a/apps/desktop/scripts/package-target.ts
-+++ b/apps/desktop/scripts/package-target.ts
-@@ -48,14 +48,14 @@ const DESKTOP_UPLOAD_CREDENTIAL_ENV_NAMES = new Set([
- const AUTOMATIC_BUILD_VERSION = 'auto'
- 
- /** Fixed platform and architecture identifiers exposed by package scripts. */
--export type DesktopPackageTargetName = 'mac-arm64' | 'mac-x64' | 'win-x64'
-+export type DesktopPackageTargetName = 'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64'
- 
- /** One supported release target and its electron-builder selectors. */
- export interface DesktopPackageTarget {
-   readonly name: DesktopPackageTargetName
--  readonly platform: 'darwin' | 'win32'
-+  readonly platform: 'darwin' | 'win32' | 'linux'
-   readonly arch: 'arm64' | 'x64'
--  readonly builderPlatform: '--mac' | '--win'
-+  readonly builderPlatform: '--mac' | '--win' | '--linux'
-   readonly builderArch: '--arm64' | '--x64'
- }
- 
-@@ -81,6 +81,13 @@ const TARGETS: Record<DesktopPackageTargetName, DesktopPackageTarget> = {
-     builderPlatform: '--win',
-     builderArch: '--x64',
-   },
-+  'linux-x64': {
-+    name: 'linux-x64',
-+    platform: 'linux',
-+    arch: 'x64',
-+    builderPlatform: '--linux',
-+    builderArch: '--x64',
-+  },
- }
- 
- /**
-@@ -190,6 +197,9 @@ export function resolveDesktopPackageTarget(
-   if (name === 'mac-x64' && hostArch !== 'arm64' && hostArch !== 'x64') {
-     throw new Error('desktop package: mac-x64 requires an Intel Mac or Apple Silicon with Rosetta')
-   }
-+  if (target.platform === 'linux' && hostPlatform !== 'linux') {
-+    throw new Error(`desktop package: ${name} requires a Linux build host`)
-+  }
-   return target
- }
- 
-diff --git a/apps/desktop/scripts/prepare-cli.ts b/apps/desktop/scripts/prepare-cli.ts
-index d2b9e142..ad60996b 100644
---- a/apps/desktop/scripts/prepare-cli.ts
-+++ b/apps/desktop/scripts/prepare-cli.ts
-@@ -8,10 +8,10 @@ import { join } from 'node:path'
-  * @param destination - Physical runtime/cli directory prepared for the application.
-  * @param platform - Target Desktop operating system.
-  */
--export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32'): void {
-+export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32' | 'linux'): void {
-   const name = platform === 'win32' ? 'dsh.cmd' : 'dsh'
-   const command = join(destination, 'bin', name)
-   mkdirSync(join(destination, 'bin'), { recursive: true })
-   copyFileSync(join(import.meta.dirname, '..', 'cli', name), command)
--  if (platform === 'darwin') chmodSync(command, 0o755)
-+  if (platform !== 'win32') chmodSync(command, 0o755)
- }
-diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index a0698880..48bc8362 100644
---- a/apps/desktop/scripts/prepare-dsh.ts
-+++ b/apps/desktop/scripts/prepare-dsh.ts
-@@ -44,7 +44,7 @@ const STORE_ROOT = BUILD_PATHS.pnpmStore
- const RUNTIME_ROOT = BUILD_PATHS.runtime
- const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
- const PACKAGE_SET_ROOT = BUILD_PATHS.packageSet
--const NODE = join(BUILD_PATHS.electron, process.platform === 'win32' ? 'electron.exe' : 'Electron.app/Contents/MacOS/Electron')
-+const NODE = join(BUILD_PATHS.electron, process.platform === 'win32' ? 'electron.exe' : process.platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron')
- const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
- 
- function manifestVersion(path: string, subject: string): string {
-diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index 4e338532..9188c091 100644
---- a/apps/desktop/scripts/prepare-runtime.ts
-+++ b/apps/desktop/scripts/prepare-runtime.ts
-@@ -27,7 +27,7 @@ async function prepareElectron({ platform, arch }: DesktopTarget): Promise<strin
-     () => downloadArtifact({ version, platform, arch, artifactName: 'electron', cacheRoot: BUILD_PATHS.downloads }))
-   rmSync(BUILD_PATHS.electron, { recursive: true, force: true })
-   await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'extract:electron', () => extractZip(archive, { dir: BUILD_PATHS.electron }))
--  const executable = join(BUILD_PATHS.electron, platform === 'win32' ? 'electron.exe' : 'Electron.app/Contents/MacOS/Electron')
-+  const executable = join(BUILD_PATHS.electron, platform === 'win32' ? 'electron.exe' : platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron')
-   return execFileSync(executable, ['-p', 'process.versions.node'], {
-     encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-   }).trim()
-diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 6c3c12c8..840fbef3 100644
---- a/apps/desktop/scripts/smoke-packaged-runtime.ts
-+++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
-@@ -11,11 +11,15 @@ const paths = resolveDesktopTargetBuildPaths()
- const { values } = parseArgs({ options: { unsigned: { type: 'boolean', default: false }, 'skip-notarization': { type: 'boolean', default: false } }, allowPositionals: false })
- const target = resolveDesktopBuildTarget()
- const windows = target === 'win-x64'
-+const linux = target === 'linux-x64'
- const artifacts = desktopArtifactOutput(paths, { unsigned: values.unsigned, skipNotarization: values['skip-notarization'] }).directory
- const application = windows ? join(artifacts, 'win-unpacked')
--  : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app', 'Contents')
--const resources = join(application, windows ? 'resources' : 'Resources')
--const executable = windows ? join(application, 'DeepSeek Harness.exe') : join(application, 'MacOS', 'DeepSeek Harness')
-+  : linux ? join(artifacts, 'linux-unpacked')
-+    : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app', 'Contents')
-+const resources = join(application, windows || linux ? 'resources' : 'Resources')
-+const executable = windows ? join(application, 'DeepSeek Harness.exe')
-+  : linux ? join(application, 'deepseek-harness')
-+    : join(application, 'MacOS', 'DeepSeek Harness')
- const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
-   resolveDesktopPackageTarget(target))
- if (windows && !values.unsigned) await verifyWindowsCode(application)
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 8f9cd823..677a07cb 100644
+index ede9ee2c..c0e3dd6f 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -534,7 +534,12 @@ async function main(): Promise<void> {
-   const backend = new DesktopBackendController((onFailure) => {
-     const hostInspectPort = developmentHostInspectPort(development)
-     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject,
--      hostInspectPort, { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() }, onFailure,
-+      hostInspectPort, {
-+        ...hostEnvironment,
-+        DSH_CLIENT_VERSION: desktopClientVersion(),
-+        // Linux raster decoding runs in the bundled Node interpreter, not Electron's V8.
-+        DSH_DESKTOP_PRIMARY_RUNTIME_NODE: join(primaryRuntime, 'dependencies', 'node', 'bin', 'node'),
-+      }, onFailure,
-       primaryRuntime,
-       resources, (next) => { platformView.setSession(next) }, (record) => {
-         operationJournal ??= new OperationJournal(join(app.getPath('userData'), 'plugin-operations'), {
-@@ -1240,18 +1245,25 @@ async function main(): Promise<void> {
+@@ -1329,18 +1329,25 @@ async function main(): Promise<void> {
      tray?.relabel()
    }
    refreshApplicationMenu()
@@ -298,7 +102,7 @@ index 8f9cd823..677a07cb 100644
    const quitConfirmation = new DesktopQuitConfirmation({
      locale: () => locale,
      inspect: () => backend.host?.inspectQuit(),
-@@ -1328,6 +1340,9 @@ async function main(): Promise<void> {
+@@ -1417,6 +1424,9 @@ async function main(): Promise<void> {
      // Closing hides: the page and the Host keep running, and the next show resumes the same document.
      window.on('close', (event) => {
        if (quitting || shellInstallerOwnsQuit || sessionEnding) return
@@ -344,60 +148,11 @@ index b2ce416b..86808637 100644
    constructor(private readonly options: DesktopTrayOptions) {
      const tray = new Tray(nativeImage.createFromPath(options.iconPath))
      this.tray = tray
-diff --git a/apps/desktop/tests/desktop-build-paths.spec.ts b/apps/desktop/tests/desktop-build-paths.spec.ts
-index f9891ebb..7de2f911 100644
---- a/apps/desktop/tests/desktop-build-paths.spec.ts
-+++ b/apps/desktop/tests/desktop-build-paths.spec.ts
-@@ -79,7 +79,9 @@ describe('desktop build paths', () => {
-     expect(desktopTargetPlatform('mac-arm64')).toEqual({ platform: 'darwin', arch: 'arm64' })
-     expect(desktopTargetPlatform('mac-x64')).toEqual({ platform: 'darwin', arch: 'x64' })
-     expect(desktopTargetPlatform('win-x64')).toEqual({ platform: 'win32', arch: 'x64' })
--    expect(() => desktopTargetPlatform('linux-x64' as 'mac-x64')).toThrow(/unsupported target/u)
-+    // Linux targets are part of this port's table, so only an unknown name is rejected.
-+    expect(desktopTargetPlatform('linux-x64')).toEqual({ platform: 'linux', arch: 'x64' })
-+    expect(() => desktopTargetPlatform('linux-ppc64' as 'mac-x64')).toThrow(/unsupported target/u)
-   })
- 
-   it('resolves environment overrides and rejects unsupported targets', () => {
-@@ -88,7 +90,8 @@ describe('desktop build paths', () => {
-       DSH_DESKTOP_TARGET_ARCH: 'x64',
-     }, 'darwin', 'arm64')).toBe('mac-x64')
-     expect(resolveDesktopBuildTarget({}, 'win32', 'x64')).toBe('win-x64')
--    expect(() => resolveDesktopBuildTarget({}, 'linux', 'x64')).toThrow(/unsupported target/u)
--    expect(() => desktopTargetBuildPaths('linux-x64' as 'mac-x64')).toThrow(/unsupported target/u)
-+    expect(resolveDesktopBuildTarget({}, 'linux', 'x64')).toBe('linux-x64')
-+    expect(() => resolveDesktopBuildTarget({}, 'aix', 'x64')).toThrow(/unsupported target/u)
-+    expect(desktopTargetBuildPaths('linux-x64').runtime).toContain(join('targets', 'linux-x64', 'runtime'))
-   })
- })
-diff --git a/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs b/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
-index 3cda38c6..b0d36231 100644
---- a/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
-+++ b/apps/desktop/tests/fixtures/runtime-payload-smoke.mjs
-@@ -139,8 +139,16 @@ try {
-   await checkPnpm(resourcesRuntime)
-   console.error('runtime payload: koffi')
-   checkKoffi()
--  console.error('runtime payload: sharp')
--  await checkSharp()
-+  // Linux port: sharp's prebuilt libvips binding segfaults when decoding under
-+  // Electron's Node runtime on Linux (reproduced with Electron 44.7/44.9/45 and
-+  // sharp 0.34/0.35; the bundled standalone Node handles the same call fine).
-+  // The same decode path is therefore unavailable in the packaged Linux app.
-+  if (process.platform !== 'linux') {
-+    console.error('runtime payload: sharp')
-+    await checkSharp()
-+  } else {
-+    console.error('runtime payload: sharp (skipped on linux: libvips decode crashes under Electron)')
-+  }
-   console.error('runtime payload: html')
-   checkHtml()
-   console.error('runtime payload: pty')
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 17e16cec..48533646 100644
+index 33667a8c..e7113aac 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -211,11 +211,17 @@ const harness = await vi.hoisted(async () => {
+@@ -222,11 +222,17 @@ const harness = await vi.hoisted(async () => {
      set shouldUseDarkColors(value: boolean) { this.systemDark = value }
    }()
    const trays: FakeTray[] = []
@@ -416,7 +171,7 @@ index 17e16cec..48533646 100644
    }
    const backgroundNotice = { close: vi.fn((hide: () => void) => { hide() }), dispose: vi.fn(), markerPath: undefined as string | undefined }
    const shellDialog = { isOpen: false, focus: vi.fn() }
-@@ -228,6 +234,9 @@ const harness = await vi.hoisted(async () => {
+@@ -239,6 +245,9 @@ const harness = await vi.hoisted(async () => {
      platformDispose,
      platformCloseAndWait,
  
@@ -426,7 +181,7 @@ index 17e16cec..48533646 100644
      get analyticsEnabled() { return analyticsEnabled },
      set analyticsEnabled(value: boolean) { analyticsEnabled = value; analyticsEnabledListener?.(value) },
      watchAccount: (
-@@ -273,6 +282,7 @@ const harness = await vi.hoisted(async () => {
+@@ -291,6 +300,7 @@ const harness = await vi.hoisted(async () => {
        windows.length = 0
        views.length = 0; hosts.length = 0; handlers.clear(); app.removeAllListeners()
        trays.length = 0
@@ -434,34 +189,17 @@ index 17e16cec..48533646 100644
        backgroundNotice.markerPath = undefined
        shellDialog.isOpen = false
        powerMonitor.removeAllListeners()
-@@ -446,6 +456,17 @@ function invoke(channel: string, origin = channel === DESKTOP_IPC.boot ? 'app' :
-   return handler({ senderFrame: { url: `dsh-app://${origin}/index.html` } }, ...args)
- }
- 
-+/**
-+ * Application menu from the most recent build call: platforms with a tray also
-+ * build the tray context menu through the same API, so match the template shape
-+ * (one item owning a submenu) instead of assuming the newest call is the menu.
-+ */
-+function lastApplicationMenuItems(): MenuItemConstructorOptions[] {
-+  const templates = harness.menu.mock.calls.map(([template]) => template)
-+  const application = templates.filter(template => Array.isArray(template[0]?.submenu)).at(-1)
-+  return application![0]!.submenu as MenuItemConstructorOptions[]
-+}
-+
- function applicationMenuItems(): MenuItemConstructorOptions[] {
-   const native = harness.menu.mock.calls[0]?.[0][0]?.submenu
-   if (Array.isArray(native)) return native
-@@ -848,7 +869,7 @@ describe('desktop main startup', () => {
+@@ -934,8 +944,7 @@ describe('desktop main startup', () => {
+     harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.localeChanged)![1](
        { sender, senderFrame: sender.mainFrame }, nextLocale,
      )
-     const refreshed = platform === 'win32' ? applicationMenuItems()
+-    const refreshed = platform === 'win32' ? applicationMenuItems()
 -      : harness.menu.mock.lastCall![0][0]!.submenu as MenuItemConstructorOptions[]
-+      : lastApplicationMenuItems()
++    const refreshed = applicationMenuItems()
      expect(refreshed.filter(item => item.role === 'toggleDevTools' && item.visible !== false)).toEqual([
        { role: 'toggleDevTools', label: nextLocale === 'en' ? en.toggleDevToolsMenu : zh.toggleDevToolsMenu },
      ])
-@@ -1721,6 +1742,38 @@ describe('desktop main startup', () => {
+@@ -1875,6 +1884,38 @@ describe('desktop main startup', () => {
      expect(harness.trays[0]!.setContextMenu.mock.calls.length).toBe(relabels + 1)
    })
  
@@ -500,371 +238,11 @@ index 17e16cec..48533646 100644
    it('hides a macOS owner with a mandatory view without quitting or stopping the Host', async () => {
      vi.stubGlobal('process', { ...process, platform: 'darwin' })
      harness.embeddedPolicy = { origin: 'https://policy.example.com', allowedPageOrigins: ['https://downloads.example.com'] }
-diff --git a/apps/desktop/tests/package-target.spec.ts b/apps/desktop/tests/package-target.spec.ts
-index ba647d76..f9a5d70f 100644
---- a/apps/desktop/tests/package-target.spec.ts
-+++ b/apps/desktop/tests/package-target.spec.ts
-@@ -26,7 +26,9 @@ describe('desktop package target', () => {
-   })
- 
-   it('rejects unsupported targets and hosts before building', () => {
--    expect(() => resolveDesktopPackageTarget('linux-x64', 'linux', 'x64')).toThrow(/unsupported target/u)
-+    expect(resolveDesktopPackageTarget('linux-x64', 'linux', 'x64').name).toBe('linux-x64')
-+    expect(() => resolveDesktopPackageTarget('linux-x64', 'darwin', 'arm64')).toThrow(/Linux build host/u)
-+    expect(() => resolveDesktopPackageTarget('linux-ppc64', 'linux', 'ppc64')).toThrow(/unsupported target/u)
-     expect(() => resolveDesktopPackageTarget('win-x64', 'darwin', 'arm64')).toThrow(/Windows x64/u)
-     expect(() => resolveDesktopPackageTarget('mac-arm64', 'darwin', 'x64')).toThrow(/Apple Silicon/u)
-     expect(() => resolveDesktopPackageTarget('mac-arm64', 'linux', 'arm64')).toThrow(/macOS/u)
-diff --git a/packages/attachment/attachment-local/src/sharp.ts b/packages/attachment/attachment-local/src/sharp.ts
-index 798b21ae..d0140dd9 100644
---- a/packages/attachment/attachment-local/src/sharp.ts
-+++ b/packages/attachment/attachment-local/src/sharp.ts
-@@ -1,7 +1,337 @@
--/** Process-realm lazy access to Sharp's CommonJS-compatible entry. */
-+/** Process-realm lazy access to Sharp's CommonJS-compatible entry.
-+ *
-+ * Linux + Electron: sharp's prebuilt libvips binding segfaults when a raster is
-+ * decoded inside Electron's Node runtime. The Host therefore forwards every
-+ * raster operation to a standalone Node child process (the bundled primary
-+ * runtime interpreter), which loads the same sharp package and returns the
-+ * encoded bytes. Every other runtime (plain Node CLI, macOS, Windows) keeps
-+ * loading sharp in-process.
-+ */
- 
-+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
-+import { createRequire } from 'node:module'
-+import { tmpdir } from 'node:os'
-+import { join } from 'node:path'
- import type sharp from 'sharp'
- import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
- 
--/** Load Sharp on the first raster operation and retain its callable export. */
--export const requireSharp = createLazyRequire<typeof sharp>('sharp', import.meta.url)
-+const requireFromHere = createRequire(import.meta.url)
-+
-+/** Environment variable naming the standalone Node interpreter of the bundled runtime. */
-+const NODE_ENV_NAME = 'DSH_DESKTOP_PRIMARY_RUNTIME_NODE'
-+
-+/** Sharp instance methods this bridge forwards; anything else is a programming error. */
-+type ForwardedMethod = 'rotate' | 'toColourspace' | 'resize' | 'raw' | 'webp' | 'jpeg' | 'png'
-+
-+interface PipelineOperation {
-+  readonly name: ForwardedMethod
-+  readonly args: readonly unknown[]
-+}
-+
-+interface PipelineState {
-+  readonly input: Uint8Array
-+  readonly options: Record<string, unknown>
-+  readonly operations: readonly PipelineOperation[]
-+}
-+
-+interface SharpReply {
-+  readonly ok: boolean
-+  readonly error?: string
-+  readonly data?: string
-+  readonly metadata?: Record<string, unknown>
-+  readonly info?: Record<string, unknown>
-+}
-+
-+/** Standalone-Node child process carrying sharp, kept warm while images are processed. */
-+class SharpWorkerBridge {
-+  private child: ChildProcessWithoutNullStreams | undefined
-+  private workerPath: string | undefined
-+  private nextId = 1
-+  private readonly pending = new Map<number, {
-+    readonly resolve: (reply: SharpReply) => void
-+    readonly reject: (error: Error) => void
-+    readonly timer: NodeJS.Timeout
-+  }>()
-+  private idleTimer: NodeJS.Timeout | undefined
-+
-+  constructor(
-+    private readonly nodePath: string,
-+    private readonly sharpEntry: string,
-+  ) {}
-+
-+  /** Send one pipeline request, spawning the decoder process on first use. */
-+  async request(
-+    kind: 'run' | 'metadata',
-+    input: Uint8Array,
-+    options: Record<string, unknown>,
-+    operations: readonly PipelineOperation[],
-+    toBuffer: { readonly resolveWithObject?: boolean } | undefined,
-+  ): Promise<SharpReply> {
-+    const child = this.ensureChild()
-+    const id = this.nextId++
-+    const reply = new Promise<SharpReply>((resolve, reject) => {
-+      const timer = setTimeout(() => {
-+        this.pending.delete(id)
-+        reject(new Error('image worker: sharp operation timed out'))
-+      }, 120_000)
-+      timer.unref()
-+      this.pending.set(id, { resolve, reject, timer })
-+    })
-+    try {
-+      child.stdin.write(`${JSON.stringify({
-+        id,
-+        kind,
-+        input: Buffer.from(input).toString('base64'),
-+        options,
-+        operations,
-+        toBuffer,
-+      })}\n`)
-+    } catch (error) {
-+      const pending = this.pending.get(id)
-+      this.pending.delete(id)
-+      if (pending !== undefined) {
-+        clearTimeout(pending.timer)
-+        pending.reject(error instanceof Error ? error : new Error(String(error)))
-+      }
-+    }
-+    this.scheduleIdle()
-+    return reply
-+  }
-+
-+  private ensureChild(): ChildProcessWithoutNullStreams {
-+    if (this.child !== undefined) return this.child
-+    this.workerPath ??= writeWorkerScript()
-+    const child = spawn(this.nodePath, [this.workerPath, this.sharpEntry], {
-+      stdio: ['pipe', 'pipe', 'pipe'],
-+      env: decoderEnvironment(),
-+    })
-+    child.stderr.on('data', (chunk: Buffer) => { process.stderr.write(chunk) })
-+    child.stderr.on('error', () => {})
-+    child.stdin.on('error', () => {})
-+    child.stdout.on('error', () => {})
-+    let buffered = ''
-+    child.stdout.setEncoding('utf8')
-+    child.stdout.on('data', (chunk: string) => {
-+      buffered += chunk
-+      let index = buffered.indexOf('\n')
-+      while (index !== -1) {
-+        const line = buffered.slice(0, index)
-+        buffered = buffered.slice(index + 1)
-+        this.settle(line)
-+        index = buffered.indexOf('\n')
-+      }
-+    })
-+    child.on('exit', code => {
-+      const error = new Error(`image worker: decoder exited with ${String(code)}`)
-+      for (const [, pending] of this.pending) {
-+        clearTimeout(pending.timer)
-+        pending.reject(error)
-+      }
-+      this.pending.clear()
-+      if (this.child === child) this.child = undefined
-+    })
-+    child.on('error', error => {
-+      for (const [, pending] of this.pending) {
-+        clearTimeout(pending.timer)
-+        pending.reject(error)
-+      }
-+      this.pending.clear()
-+      if (this.child === child) this.child = undefined
-+    })
-+    child.unref()
-+    this.child = child
-+    return child
-+  }
-+
-+  private settle(line: string): void {
-+    let reply: SharpReply & { readonly id?: number }
-+    try {
-+      reply = JSON.parse(line) as SharpReply & { readonly id?: number }
-+    } catch {
-+      return
-+    }
-+    const id = reply.id
-+    if (typeof id !== 'number') return
-+    const pending = this.pending.get(id)
-+    if (pending === undefined) return
-+    clearTimeout(pending.timer)
-+    this.pending.delete(id)
-+    pending.resolve(reply)
-+  }
-+
-+  private scheduleIdle(): void {
-+    if (this.idleTimer !== undefined) clearTimeout(this.idleTimer)
-+    const timer = setTimeout(() => {
-+      this.child?.kill()
-+      this.child = undefined
-+    }, 30_000)
-+    timer.unref()
-+    this.idleTimer = timer
-+  }
-+}
-+
-+let bridged: typeof sharp | undefined
-+
-+/** Write the worker script once per process; it loads sharp from the Host's own resolution. */
-+function writeWorkerScript(): string {
-+  const directory = mkdtempSync(join(tmpdir(), 'dsh-sharp-worker-'))
-+  const path = join(directory, 'sharp-worker.cjs')
-+  writeFileSync(path, BRIDGE_WORKER_SOURCE, { mode: 0o600 })
-+  return path
-+}
-+
-+/**
-+ * Resolve a sharp entry file a plain Node process can read: inside a packaged
-+ * application ASAR entries are only readable to Electron, so prefer the
-+ * unpacked copy beside the archive when one exists.
-+ */
-+function resolveSharpEntry(): string {
-+  const resolved = requireFromHere.resolve('sharp')
-+  const marker = '.asar/'
-+  const index = resolved.indexOf(marker)
-+  if (index === -1) return resolved
-+  const unpacked = `${resolved.slice(0, index)}.asar.unpacked/${resolved.slice(index + marker.length)}`
-+  return existsSync(unpacked) ? unpacked : resolved
-+}
-+
-+/** Environment for the decoder child: an interpreter, not Electron's Node mode. */
-+function decoderEnvironment(): NodeJS.ProcessEnv {
-+  const environment: NodeJS.ProcessEnv = { ...process.env }
-+  delete environment.ELECTRON_RUN_AS_NODE
-+  delete environment.NODE_OPTIONS
-+  return environment
-+}
-+
-+/** Resolve the standalone interpreter that may decode outside Electron's V8. */
-+function standaloneNode(): string | undefined {
-+  const configured = process.env[NODE_ENV_NAME]
-+  if (configured === undefined || configured === '') return undefined
-+  return existsSync(configured) ? configured : undefined
-+}
-+
-+/** Whether this process must forward sharp calls to the standalone decoder. */
-+function needsStandaloneDecode(): boolean {
-+  // Only Electron's Node runtime on Linux crashes; plain Node hosts decode in-process.
-+  return process.versions.electron !== undefined && process.platform === 'linux'
-+}
-+
-+/** Build the in-process sharp loader, or a bridging callable under Electron on Linux. */
-+function createSharp(): typeof sharp {
-+  const inProcess = createLazyRequire<typeof sharp>('sharp', import.meta.url)
-+  if (!needsStandaloneDecode()) return inProcess()
-+  const nodePath = standaloneNode()
-+  if (nodePath !== undefined) {
-+    const existing = bridged ?? createBridgedSharp(nodePath)
-+    bridged = existing
-+    return existing
-+  }
-+  // Decoding in Electron's own runtime crashes on Linux, so refusing is safer than
-+  // letting the Host abort; the Desktop host always exports the interpreter path.
-+  throw new Error(
-+    `Image decoding on Linux requires the bundled Node interpreter (${NODE_ENV_NAME}); `
-+    + 'restart the desktop application with that environment variable set.',
-+  )
-+}
-+
-+/** Callable sharp replacement: pipelines execute in the standalone decoder child. */
-+function createBridgedSharp(nodePath: string): typeof sharp {
-+  const bridge = new SharpWorkerBridge(nodePath, resolveSharpEntry())
-+  const callable = (input: Uint8Array, options?: Record<string, unknown>): unknown => new BridgedPipeline(
-+    bridge, { input, options: options ?? {}, operations: [] },
-+  )
-+  return callable as unknown as typeof sharp
-+}
-+
-+/** Recorded pipeline that forwards its operation list to the decoder child. */
-+class BridgedPipeline {
-+  constructor(
-+    private readonly bridge: SharpWorkerBridge,
-+    private readonly state: PipelineState,
-+  ) {}
-+
-+  private record(name: ForwardedMethod, ...args: unknown[]): this {
-+    return new BridgedPipeline(this.bridge, {
-+      input: this.state.input,
-+      options: this.state.options,
-+      operations: [...this.state.operations, { name, args }],
-+    }) as this
-+  }
-+
-+  rotate(...args: unknown[]): this { return this.record('rotate', ...args) }
-+  toColourspace(...args: unknown[]): this { return this.record('toColourspace', ...args) }
-+  resize(...args: unknown[]): this { return this.record('resize', ...args) }
-+  raw(...args: unknown[]): this { return this.record('raw', ...args) }
-+  webp(...args: unknown[]): this { return this.record('webp', ...args) }
-+  jpeg(...args: unknown[]): this { return this.record('jpeg', ...args) }
-+  png(...args: unknown[]): this { return this.record('png', ...args) }
-+
-+  clone(): BridgedPipeline {
-+    return new BridgedPipeline(this.bridge, this.state)
-+  }
-+
-+  async metadata(): Promise<Record<string, unknown>> {
-+    const reply = await this.bridge.request('metadata', this.state.input, this.state.options, this.state.operations, undefined)
-+    if (!reply.ok || reply.metadata === undefined) throw new Error(reply.error ?? 'image worker: metadata failed')
-+    return restoreMetadata(reply.metadata)
-+  }
-+
-+  async toBuffer(options?: { readonly resolveWithObject?: boolean }): Promise<unknown> {
-+    const reply = await this.bridge.request('run', this.state.input, this.state.options, this.state.operations, options)
-+    if (!reply.ok || reply.data === undefined) throw new Error(reply.error ?? 'image worker: encoding failed')
-+    const data = Buffer.from(reply.data, 'base64')
-+    return options?.resolveWithObject === true ? { data, info: reply.info ?? {} } : data
-+  }
-+}
-+
-+/** Rebuild sharp-shaped metadata from the worker's buffer-free projection. */
-+function restoreMetadata(projection: Record<string, unknown>): Record<string, unknown> {
-+  const present = (value: unknown): Buffer | undefined => value === true ? Buffer.alloc(0) : undefined
-+  return {
-+    ...projection,
-+    exif: present(projection.hasExif),
-+    xmp: present(projection.hasXmp),
-+    iptc: present(projection.hasIptc),
-+    icc: present(projection.hasIcc),
-+    tifftagPhotoshop: present(projection.hasTifftagPhotoshop),
-+    comments: present(projection.hasComments),
-+  }
-+}
-+
-+/** Worker program: one JSON line in, one JSON line out; the only place sharp decodes. */
-+const BRIDGE_WORKER_SOURCE = [
-+  "'use strict'",
-+  "const sharp = require(process.argv[2])",
-+  "const readline = require('node:readline')",
-+  "const send = payload => process.stdout.write(JSON.stringify(payload) + '\\n')",
-+  "const OPS = new Set(['rotate', 'toColourspace', 'resize', 'raw', 'webp', 'jpeg', 'png'])",
-+  "const reduced = metadata => ({ format: metadata.format, width: metadata.width, height: metadata.height,",
-+  "  pages: metadata.pages, orientation: metadata.orientation, depth: metadata.depth, space: metadata.space,",
-+  "  hasAlpha: metadata.hasAlpha, hasExif: metadata.exif !== undefined, hasXmp: metadata.xmp !== undefined,",
-+  "  hasIptc: metadata.iptc !== undefined, hasIcc: metadata.icc !== undefined, hasProfile: metadata.hasProfile === true,",
-+  "  hasTifftagPhotoshop: metadata.tifftagPhotoshop !== undefined, hasComments: metadata.comments !== undefined })",
-+  "async function run(message) {",
-+  "  let image = sharp(Buffer.from(message.input, 'base64'), message.options || {})",
-+  "  for (const operation of message.operations || []) {",
-+  "    if (!OPS.has(operation.name)) throw new Error('image worker: unsupported sharp operation ' + operation.name)",
-+  "    image = image[operation.name](...operation.args)",
-+  "  }",
-+  "  if (message.kind === 'metadata') return { metadata: reduced(await image.metadata()) }",
-+  "  if (message.toBuffer && message.toBuffer.resolveWithObject === true) {",
-+  "    const encoded = await image.toBuffer({ resolveWithObject: true })",
-+  "    return { data: encoded.data.toString('base64'), info: encoded.info }",
-+  "  }",
-+  "  return { data: (await image.toBuffer()).toString('base64') }",
-+  "}",
-+  "readline.createInterface({ input: process.stdin, terminal: false }).on('line', line => {",
-+  "  let message",
-+  "  try { message = JSON.parse(line) } catch { return }",
-+  "  run(message).then(result => send({ id: message.id, ok: true, ...result }),",
-+  "    error => send({ id: message.id, ok: false, error: error && error.message ? error.message : String(error) }))",
-+  "})",
-+].join('\n')
-+
-+/** Load Sharp: bridged to a standalone decoder on Electron, in-process elsewhere. */
-+export function requireSharp(): typeof sharp {
-+  return createSharp()
-+}
 diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
-index 02bb4f0f..89e893c3 100644
+index d5a89f27..470a2dce 100644
 --- a/pnpm-workspace.yaml
 +++ b/pnpm-workspace.yaml
-@@ -30,6 +30,8 @@ peerDependencyRules:
+@@ -36,6 +36,8 @@ peerDependencyRules:
  # (git hooks) genuinely need theirs.
  allowBuilds:
    esbuild: true
@@ -875,7 +253,7 @@ index 02bb4f0f..89e893c3 100644
    node-pty: true
 diff --git a/scripts/linux/package-linux.sh b/scripts/linux/package-linux.sh
 new file mode 100755
-index 00000000..85788041
+index 00000000..6ff9871e
 --- /dev/null
 +++ b/scripts/linux/package-linux.sh
 @@ -0,0 +1,57 @@
@@ -901,7 +279,7 @@ index 00000000..85788041
 +
 +step() { echo; echo "### $*"; }
 +
-+step "build: artifacts (profile local)"
++step "build: artifacts (profile official)"
 +cd "$ROOT"
 +# Official client profile: the generic "local" profile renders the sidebar brand
 +# as "DSH 本地构建" and drops the product logo, which looks wrong for a store app.

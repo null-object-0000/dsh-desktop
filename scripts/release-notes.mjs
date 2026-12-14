@@ -16,10 +16,9 @@ const lines = [
   ...manifest.artifacts.map(artifact =>
     `- \`${artifact.file}\` — ${(artifact.size / 1024 / 1024).toFixed(1)} MB, sha256 \`${artifact.sha256}\``),
   '',
-  'Image decoding is handled by a bundled standalone Node child process '
-  + '(sharp/libvips segfaults inside Electron\'s Node runtime on Linux); '
-  + 'pasting and uploading images is verified by CI for every build.',
+  'Linux packaging includes Debian and AppImage builds, tray support and standard desktop icons.',
+  'CI verifies image decoding and resizing against the packaged Electron runtime.',
   '',
-  'Unofficial community packaging; upstream Desktop does not publish Linux builds.',
+  'Unofficial community packaging.',
 ]
 process.stdout.write(`${lines.join('\n')}\n`)

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Verify that the packaged application decodes images through the bundled
-# standalone Node process and that ASAR layout is complete.
+# Verify that the packaged application decodes images through the bundled Electron runtime and that ASAR layout is complete.
 #
 # usage: ./scripts/verify-package.sh <upstream-tag>
 set -euo pipefail
@@ -24,11 +23,10 @@ for path in "$BIN" "$ASAR" "$NODE24"; do
   [ -e "$path" ] || { echo "missing packaged path: $path" >&2; exit 1; }
 done
 
-echo "### verifying image decode bridge in the packaged ASAR layout"
+echo "### verifying image decoding in the packaged ASAR layout"
 ELECTRON_RUN_AS_NODE=1 \
 ASAR_ROOT="$ASAR" \
 DSH_HOME="$WORK/home" \
-DSH_DESKTOP_PRIMARY_RUNTIME_NODE="$NODE24" \
 "$BIN" --expose-internals scripts/ci/verify-image-decode.mjs
 
 echo "### image decode verification passed"

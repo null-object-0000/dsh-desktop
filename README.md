@@ -2,7 +2,7 @@
 
 **DeepSeek Harness 桌面端（dsh）的 Linux 构建产物**：跟随官方 [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) 的 release tag，产出可安装的 `.deb`（以及 AppImage）。
 
-> DeepSeek Harness（`dsh`）是 DeepSeek AI 开源的 agent harness。上游桌面端只发布 macOS / Windows 安装包，**Linux 不是官方发布目标**。本仓库是社区侧的非官方 Linux 打包，补上 `linux-x64` 目标并修正 Linux 专属二进制路径，构建流程复用上游的打包流水线。
+> 这是社区维护的非官方 Linux 构建。自 dsh-v0.3.0-rc.1 起，复用上游的 Linux x64 和 AppImage 支持，额外提供 Debian 包、系统托盘和多尺寸图标。
 
 ## 下载
 
@@ -28,9 +28,7 @@ sudo apt -f install
 
 ## 图片解码（Linux 修复）
 
-`sharp` 的预编译 libvips 在 Electron 的 Node 运行时下解码会 SIGSEGV（Electron 44.7/44.9/45、sharp 0.34/0.35 均复现；随包独立 Node 24.21 正常）。本仓库补丁把光栅操作转发给 primary-runtime 里的独立 Node 子进程执行，并把 `sharp`、`@img/*`、`detect-libc`、`semver` 从 ASAR 解包供纯 Node 读取。
-
-已验证（真实安装包启动）：粘贴 900×700 PNG、文件选择器上传 900×700 PNG 均成功保存且 Host 无崩溃；ASAR 布局下 `saveImage` / `readImageRequest` 解码+归一化+JPEG 编码均通过。
+自 dsh-v0.3.0-rc.1 起，使用上游为 Linux 集成的 `@janhapke/sharp-electron`。发布前提取实际 Debian 包，在 Electron 的 ASAR 环境中通过 `saveImage` 和 `readImageRequest` 验证 900×700 PNG 的保存、缩放与重新编码。
 
 测试门禁：CI 在发布前跑补丁会影响到的上游套件（`scripts/verify-tests.sh`：main-startup、tray、desktop-build-paths、package-target），上游新 tag 挪动相关代码时会立刻失败。
 
