@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/package.json b/apps/desktop/package.json
-index dd2f6f80..0c9d29a8 100644
+index b3ce7f25..889b3708 100644
 --- a/apps/desktop/package.json
 +++ b/apps/desktop/package.json
 @@ -7,6 +7,7 @@
@@ -8,13 +8,13 @@ index dd2f6f80..0c9d29a8 100644
    },
 +  "homepage": "https://github.com/deepseek-ai/deepseek-harness",
    "type": "module",
+   "desktopName": "deepseek-harness.desktop",
    "main": "lib/main.js",
-   "scripts": {
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 8061e549..d599d2c9 100644
+index 660248fc..b77f9d9b 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -119,6 +119,7 @@ export function createElectronBuilderConfig(
+@@ -117,6 +117,7 @@ export function createElectronBuilderConfig(
      appId,
      protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],
      extraMetadata: {
@@ -22,16 +22,8 @@ index 8061e549..d599d2c9 100644
        dshDesktopAppId: appId,
        dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
        ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
-@@ -172,6 +173,7 @@ export function createElectronBuilderConfig(
-     extraResources: [
-       { from: buildPaths.runtime, to: 'runtime' },
-       { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
-+      ...(resolvedPlatform === 'linux' ? [{ from: fileURLToPath(new URL('../resources/tray-linux.png', import.meta.url)), to: 'tray-linux.png' }] : []),
-       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
-       ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
-     ],
-@@ -269,9 +271,15 @@ export function createElectronBuilderConfig(
-     linux: {
+@@ -268,9 +269,15 @@ export function createElectronBuilderConfig(
+       syncDesktopName: true,
        executableName: 'deepseek-harness',
        executableArgs: [],
 -      icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
@@ -67,182 +59,11 @@ index 79136479..6fa761bb 100644
    readClientBuildRecord(root, environment)
    const destination = resolve(root, values.out)
    const packed = await packFamilyMembers(root, releaseFamily('dsh'), destination, concurrency)
-diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index ede9ee2c..c0e3dd6f 100644
---- a/apps/desktop/src/main.ts
-+++ b/apps/desktop/src/main.ts
-@@ -1329,18 +1329,25 @@ async function main(): Promise<void> {
-     tray?.relabel()
-   }
-   refreshApplicationMenu()
--  const trayIconPath = development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
--  if (process.platform === 'win32') {
-+  // Linux draws the same StatusNotifier tray through an AppIndicator host; the
-+  // bitmap comes from scripts/linux/render-linux-icons.mjs instead of the ICO.
-+  const traySupported = process.platform === 'win32' || process.platform === 'linux'
-+  const trayIconPath = development
-+    ? join(app.getAppPath(), 'resources', process.platform === 'linux' ? 'tray-linux.png' : 'tray-windows.ico')
-+    : join(process.resourcesPath, process.platform === 'linux' ? 'tray-linux.png' : 'tray.ico')
-+  if (traySupported) {
-     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
-     try {
-       tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
-         open: () => { focusPrimaryWindow() }, quit: () => { app.quit() } })
-     } catch (error) { console.warn('desktop tray: unavailable', error) }
-   }
--  const backgroundNotice = process.platform === 'win32'
--    ? new DesktopBackgroundNotice({ markerPath: join(app.getPath('userData'), 'background-close-confirmed'),
-+  // Hiding on close without a tray would strand the running application, so the
-+  // notice (and therefore hide-on-close) only exists where the tray came up.
-+  const backgroundNotice = tray === undefined
-+    ? undefined
-+    : new DesktopBackgroundNotice({ markerPath: join(app.getPath('userData'), 'background-close-confirmed'),
-       locale: () => locale, show: ordinaryMessageBox, focus: () => { updateDialog.focus() } })
--    : undefined
-   const quitConfirmation = new DesktopQuitConfirmation({
-     locale: () => locale,
-     inspect: () => backend.host?.inspectQuit(),
-@@ -1417,6 +1424,9 @@ async function main(): Promise<void> {
-     // Closing hides: the page and the Host keep running, and the next show resumes the same document.
-     window.on('close', (event) => {
-       if (quitting || shellInstallerOwnsQuit || sessionEnding) return
-+      // Without a tray there is no way back to a hidden window, so closing quits
-+      // instead of hiding (the normal behavior of a Linux desktop application).
-+      if (process.platform === 'linux' && tray === undefined) return
-       event.preventDefault()
-       if (updateDialog.isOpen) { updateDialog.focus(); return }
-       const hide = (): void => {
-diff --git a/apps/desktop/src/tray.ts b/apps/desktop/src/tray.ts
-index b2ce416b..86808637 100644
---- a/apps/desktop/src/tray.ts
-+++ b/apps/desktop/src/tray.ts
-@@ -1,11 +1,17 @@
--/** Windows system tray: the always-present way back to a hidden window and the explicit quit entry. */
-+/**
-+ * System tray (Windows shell tray and Linux StatusNotifier/AppIndicator host): the
-+ * always-present way back to a hidden window and the explicit quit entry.
-+ */
- 
- import { Menu, nativeImage, Tray } from 'electron'
- import type { DesktopLocale } from './locale.ts'
- 
- /** Main-process actions the tray triggers; both run the same paths as the window and application menu. */
- export interface DesktopTrayOptions {
--  /** Multi-size ICO rendered by `scripts/render-tray-icon.ts`; Windows picks the bitmap for the display scale. */
-+  /**
-+   * Windows takes the multi-size ICO rendered by `scripts/render-tray-icon.ts`;
-+   * Linux takes the 32px PNG rendered by `scripts/linux/render-linux-icons.mjs`.
-+   */
-   readonly iconPath: string
-   readonly locale: () => DesktopLocale
-   /** Show and focus the primary window. */
-@@ -18,7 +24,10 @@ export interface DesktopTrayOptions {
- export class DesktopTray {
-   private tray: Tray | undefined
- 
--  /** @param options - Icon path, locale reader, and the open and quit actions. */
-+  /**
-+   * @param options - Icon path, locale reader, and the open and quit actions.
-+   * @note Linux hosts only guarantee the context menu, so `open` must be reachable from it.
-+   */
-   constructor(private readonly options: DesktopTrayOptions) {
-     const tray = new Tray(nativeImage.createFromPath(options.iconPath))
-     this.tray = tray
-diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 33667a8c..e7113aac 100644
---- a/apps/desktop/tests/main-startup.spec.ts
-+++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -222,11 +222,17 @@ const harness = await vi.hoisted(async () => {
-     set shouldUseDarkColors(value: boolean) { this.systemDark = value }
-   }()
-   const trays: FakeTray[] = []
-+  /** Set by a test that needs Tray construction to fail (no status-notifier host). */
-+  let trayUnavailable = false
-   class FakeTray extends EventEmitter {
-     readonly setToolTip = vi.fn()
-     readonly setContextMenu = vi.fn()
-     readonly destroy = vi.fn()
--    constructor(readonly image: unknown) { super(); trays.push(this) }
-+    constructor(readonly image: unknown) {
-+      super()
-+      if (trayUnavailable) throw new Error('tray unavailable in test')
-+      trays.push(this)
-+    }
-   }
-   const backgroundNotice = { close: vi.fn((hide: () => void) => { hide() }), dispose: vi.fn(), markerPath: undefined as string | undefined }
-   const shellDialog = { isOpen: false, focus: vi.fn() }
-@@ -239,6 +245,9 @@ const harness = await vi.hoisted(async () => {
-     platformDispose,
-     platformCloseAndWait,
- 
-+    /** Make the next tray construction throw, as a host without AppIndicator support would. */
-+    set trayUnavailable(value: boolean) { trayUnavailable = value },
-+
-     get analyticsEnabled() { return analyticsEnabled },
-     set analyticsEnabled(value: boolean) { analyticsEnabled = value; analyticsEnabledListener?.(value) },
-     watchAccount: (
-@@ -291,6 +300,7 @@ const harness = await vi.hoisted(async () => {
-       windows.length = 0
-       views.length = 0; hosts.length = 0; handlers.clear(); app.removeAllListeners()
-       trays.length = 0
-+      trayUnavailable = false
-       backgroundNotice.markerPath = undefined
-       shellDialog.isOpen = false
-       powerMonitor.removeAllListeners()
-@@ -934,8 +944,7 @@ describe('desktop main startup', () => {
-     harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.localeChanged)![1](
-       { sender, senderFrame: sender.mainFrame }, nextLocale,
-     )
--    const refreshed = platform === 'win32' ? applicationMenuItems()
--      : harness.menu.mock.lastCall![0][0]!.submenu as MenuItemConstructorOptions[]
-+    const refreshed = applicationMenuItems()
-     expect(refreshed.filter(item => item.role === 'toggleDevTools' && item.visible !== false)).toEqual([
-       { role: 'toggleDevTools', label: nextLocale === 'en' ? en.toggleDevToolsMenu : zh.toggleDevToolsMenu },
-     ])
-@@ -1875,6 +1884,38 @@ describe('desktop main startup', () => {
-     expect(harness.trays[0]!.setContextMenu.mock.calls.length).toBe(relabels + 1)
-   })
- 
-+  it('creates a tray on linux and routes closing through it too', async () => {
-+    vi.stubGlobal('process', { ...process, platform: 'linux', arch: 'x64', resourcesPath: 'desktop-test-resources' })
-+    const host = await readyWorkspace()
-+    const window = harness.windows[0]!
-+    // The PNG rendered by scripts/linux/render-linux-icons.mjs replaces the ICO.
-+    expect(harness.trays).toHaveLength(1)
-+    expect(harness.trays[0]!.image).toEqual({ path: join('desktop-test-resources', 'tray-linux.png') })
-+    expect(harness.backgroundNotice.markerPath).toBe(join(harness.app.getPath('userData'), 'background-close-confirmed'))
-+    window.show.mockClear()
-+    window.close()
-+    expect(window.isDestroyed()).toBe(false)
-+    expect(window.hide).toHaveBeenCalledOnce()
-+    expect(host.stop).not.toHaveBeenCalled()
-+    expect(harness.app.quit).not.toHaveBeenCalled()
-+    expect(harness.backgroundNotice.close).toHaveBeenCalledOnce()
-+    harness.trays[0]!.emit('click')
-+    expect(window.show).toHaveBeenCalledOnce()
-+  })
-+
-+  it('quits instead of hiding on linux when the tray is unavailable', async () => {
-+    vi.stubGlobal('process', { ...process, platform: 'linux', arch: 'x64', resourcesPath: 'desktop-test-resources' })
-+    harness.trayUnavailable = true
-+    await readyWorkspace()
-+    const window = harness.windows[0]!
-+    expect(harness.trays).toHaveLength(0)
-+    window.close()
-+    // No tray means no way back to a hidden window, so the close stays a real quit.
-+    expect(window.hide).not.toHaveBeenCalled()
-+    expect(harness.backgroundNotice.close).not.toHaveBeenCalled()
-+    expect(window.isDestroyed()).toBe(true)
-+  })
-+
-   it('hides a macOS owner with a mandatory view without quitting or stopping the Host', async () => {
-     vi.stubGlobal('process', { ...process, platform: 'darwin' })
-     harness.embeddedPolicy = { origin: 'https://policy.example.com', allowedPageOrigins: ['https://downloads.example.com'] }
 diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
-index d5a89f27..470a2dce 100644
+index e93df697..4f7b836e 100644
 --- a/pnpm-workspace.yaml
 +++ b/pnpm-workspace.yaml
-@@ -36,6 +36,8 @@ peerDependencyRules:
+@@ -37,6 +37,8 @@ peerDependencyRules:
  # (git hooks) genuinely need theirs.
  allowBuilds:
    esbuild: true
@@ -316,10 +137,10 @@ index 00000000..99cba360
 +ls -la "$TARGET_ROOT/unsigned-artifacts" || true
 diff --git a/scripts/linux/render-linux-icons.mjs b/scripts/linux/render-linux-icons.mjs
 new file mode 100644
-index 00000000..f1665660
+index 00000000..ad450f1f
 --- /dev/null
 +++ b/scripts/linux/render-linux-icons.mjs
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,41 @@
 +/** Render the standard hicolor icon set electron-builder needs on Linux.
 + *
 + * Upstream ships only `resources/icon.png` at its designer size (1104x1104).
@@ -361,13 +182,3 @@ index 00000000..f1665660
 +    .toFile(file)
 +}
 +console.log(`rendered ${targets.length} linux icons into ${output}`)
-+
-+// StatusNotifier hosts draw a single bitmap and scale it themselves, so ship one
-+// crisp 32px PNG rather than an ICO; the desktop shell picks the display density.
-+const tray = join(desktopRoot, 'resources', 'tray-linux.png')
-+await sharp(source)
-+  .resize(32, 32, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-+  .png({ compressionLevel: 9 })
-+  .toFile(tray)
-+console.log(`rendered linux tray icon into ${tray}`)
-\ No newline at end of file
