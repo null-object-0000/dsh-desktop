@@ -47,13 +47,12 @@ sudo apt -f install
 - `deepseek-harness-0.2.2-rc.1-linux-x86_64-unsigned.AppImage` — sha256 `130b297ee31bbed170e174a4a8493805da9cbeaaf135bd6662eb68f473415aba`
 - 上游 commit：`66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db`（tag `dsh-v0.2.2-rc.1`）
 
-## 自动构建（GitHub Actions）
+## 上游同步与发布
 
-`build-linux.yml` 工作流每 6 小时检查一次上游 `dsh-v*` tag：有新版本时在 GitHub 托管 runner 上克隆该 tag、应用补丁、构建并验证图片解码，然后把 `.deb` / `.AppImage` / `manifest.json` 发布到本仓库 Releases（UManager 的 feed CI 每 30 分钟轮询 `/releases/latest`，商店自动可见）。也可以手动触发：
+GitHub Actions 每 6 小时检查官方 `dsh-v*` 标签（含 alpha 和 rc）。有变化时通过签名 Webhook 通知 T3 Code 检查补丁、构建和测试，提交 PR 供审核。合并后在 main 手动运行 `build-linux.yml`，发布 [已审核的版本](.github/upstream.json)。工作流会核对标签指向的提交，验证通过后发布 Debian 包和 AppImage，供 UManager 收录。
 
 ```bash
-gh workflow run build-linux.yml --repo null-object-0000/dsh-desktop \
-  -f tag=dsh-v0.2.2-rc.1 -f force=true
+gh workflow run build-linux.yml --repo null-object-0000/dsh-desktop --ref main
 ```
 
 ## 本地构建

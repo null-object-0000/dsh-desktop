@@ -24,6 +24,10 @@ else
   rm -rf "$SRC"
   git clone --depth 1 --branch "$TAG" "$UPSTREAM" "$SRC"
 fi
+if [[ -n "${DSH_EXPECTED_COMMIT:-}" && "$(git -C "$SRC" rev-parse HEAD)" != "$DSH_EXPECTED_COMMIT" ]]; then
+  echo "Upstream tag differs from reviewed commit" >&2
+  exit 1
+fi
 git -C "$SRC" reset --hard "refs/tags/$TAG"
 
 for patch in "$KIT"/patches/*.patch; do

@@ -1,0 +1,54 @@
+name: Upstream sync
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      smoke:
+        type: boolean
+        description: Test the signed relay with a filtered event
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main' && github.repository_owner == 'null-object-0000'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: check
+        run: node .github/check-upstream.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/cache/restore@v4
+        id: receipt
+        if: steps.check.outputs.changed == 'true' && !inputs.smoke
+        with:
+          path: .upstream-receipt
+          key: t3-delivered-${{ steps.check.outputs.delivery }}
+          lookup-only: true
+      - name: Notify T3
+        if: inputs.smoke || (steps.check.outputs.changed == 'true' && steps.receipt.outputs.cache-hit != 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SMOKE: ${{ inputs.smoke }}
+          EXPECTED: ${{ steps.check.outputs.delivery }}
+          HOOK_URL: ${{ secrets.T3_UPSTREAM_URL }}
+          HOOK_KEY: ${{ secrets.T3_UPSTREAM_KEY }}
+        run: |
+          node .github/check-upstream.mjs --send
+          touch .upstream-receipt
+      - uses: actions/cache/save@v4
+        if: "!inputs.smoke && steps.check.outputs.changed == 'true' && steps.receipt.outputs.cache-hit != 'true'"
+        with:
+          path: .upstream-receipt
+          key: t3-delivered-${{ steps.check.outputs.delivery }}

@@ -9,20 +9,10 @@ name: build-linux
 # intentionally NOT marked as prereleases: the feed generator rejects those.
 
 on:
-  # Patch/script fixes should build immediately instead of waiting for cron.
-  push:
-    branches: [main]
-    paths:
-      - 'patches/**'
-      - 'scripts/**'
-      - '.github/workflows/build-linux.yml'
-  schedule:
-    # Every 6 hours; the upstream release cadence is far slower than this.
-    - cron: "23 */6 * * *"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Upstream tag to build (empty = newest dsh-v* tag)"
+        description: "Reviewed upstream tag (defaults to .github/upstream.json)"
         required: false
         default: ""
       force:
@@ -46,6 +36,7 @@ env:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -59,14 +50,15 @@ jobs:
 
       - name: Resolve upstream tag
         id: resolve
+        env:
+          REQUESTED: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          TAG="${{ github.event.inputs.tag }}"
-          if [ -z "$TAG" ]; then
-            TAG="$(git ls-remote --tags --refs "https://github.com/${UPSTREAM_REPO}.git" 'refs/tags/dsh-v*' \
-              | sed 's#.*refs/tags/##' | grep -E '^dsh-v[0-9]' | sort -V | tail -n1)"
-          fi
+          TAG="$(jq -er .tag .github/upstream.json)"
+          [[ "$TAG" =~ ^dsh-v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          [[ -z "$REQUESTED" || "$REQUESTED" == "$TAG" ]]
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "DSH_EXPECTED_COMMIT=$(jq -er .commit .github/upstream.json)" >> "$GITHUB_ENV"
 
       - name: Check existing release
         id: existing
